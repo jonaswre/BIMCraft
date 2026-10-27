@@ -409,11 +409,12 @@ pub static ALL: &[Command] = &[
         "Stair",
         &[],
         "{start: [x,y], end?: [x,y] | angle?, level?, top_level?, height?, width?, riser?, tread?, landings?: [{at, turn?}, …], \
-         railings?} a stair from the middle of its first riser at `start`, climbing toward `end` (or `angle` degrees) up to the next level: \
+         railings?, open?} a stair from the middle of its first riser at `start`, climbing toward `end` (or `angle` degrees) up to the next level: \
          as many risers as keep each at most `riser` mm (180), treads `tread` deep (280), `width` wide (1000). One straight \
          run, as long as that makes it; or with landings (each as deep as the stair is wide) after `at` risers, the next run \
          going on as `turn` says: 0 straight on, 90 or -90 turned left or right, 180 or -180 back beside it, to its left or right. \
-         With `railings`, a railing down each side too",
+         With `railings`, a railing down each side too. Solid down to its level, or with `open` a steel stair: treads on a \
+         stringer down each side, and room under it",
         stair,
     ),
     edit(
@@ -4329,6 +4330,7 @@ fn stair(s: &mut Session, p: &Value) -> R {
         riser: dim("riser", RISER)?,
         tread: dim("tread", TREAD)?,
         landings: landings_param(c, p)?,
+        open: flag(c, p, "open")?,
     };
     let (n, _, length) = m.flight(&st);
     let level = st.level;

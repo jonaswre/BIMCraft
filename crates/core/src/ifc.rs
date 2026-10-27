@@ -17,7 +17,7 @@ use std::fmt::Write;
 use crate::geom::{self, P2};
 use serde_json::Value;
 
-use crate::model::{DEFAULT_HEIGHT, Element, Function, Grid, Guid, Id, Layer, Model, ParameterKind, Railing, heading, mix};
+use crate::model::{DEFAULT_HEIGHT, Element, Function, Grid, Guid, Id, Layer, Model, OPEN_TREAD, ParameterKind, Railing, heading, mix};
 use crate::phasing;
 use crate::stairs;
 use crate::view3d::P3;
@@ -1191,14 +1191,20 @@ pub fn export(m: &Model) -> String {
                     w.add(format!("IFCSTAIR({},$,'Stair',$,$,#{at},$,'{id}',{})", w.guid(ELEMENT, id), shape_of(&st.landings, "STAIR")));
                 contained.entry(st.level).or_default().push(ent);
                 products.insert(id, ent);
-                // Its flights, each tread a block from the floor up to it, as in 3D; its landings.
+                // Its flights, each tread a block from the floor up to it, as in 3D, or open a plate under
+                // its top (the stringers are left to the 3D view); its landings.
                 let mut parts = Vec::new();
                 for (i, run) in l.runs.iter().enumerate() {
                     let fat = w.place(Some(at), (run.start.0, run.start.1, run.z.0 - base), Some(run.u));
                     let steps: Vec<(u64, f64, f64)> = (1..run.risers)
                         .map(|k| {
                             let k = f64::from(k);
-                            (w.rectangle(P2((k - 0.5) * st.tread, 0.0), P2(st.tread, st.width)), base - run.z.0, run.z.0 - base + k * each)
+                            let tread = w.rectangle(P2((k - 0.5) * st.tread, 0.0), P2(st.tread, st.width));
+                            if st.open {
+                                (tread, k * each - OPEN_TREAD, OPEN_TREAD)
+                            } else {
+                                (tread, base - run.z.0, run.z.0 - base + k * each)
+                            }
                         })
                         .collect();
                     let shape = w.bodies(&steps, &[]);
