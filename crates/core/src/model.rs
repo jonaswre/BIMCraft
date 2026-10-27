@@ -43,6 +43,10 @@ pub const DEFAULT_HEIGHT: f64 = 3000.0;
 pub const RISER: f64 = 180.0;
 pub const TREAD: f64 = 280.0;
 pub const STAIR_WIDTH: f64 = 1000.0;
+/// An open stair's treads: steel plates this thick under their tops.
+pub const OPEN_TREAD: f64 = 40.0;
+/// An open stair's stringers: a steel flat this thick down each side, this deep under the line of its treads.
+pub const STRINGER: (f64, f64) = (15.0, 250.0);
 /// A ramp's steepest slope, percent (1 in 12), and its width, unless told otherwise.
 pub const RAMP_SLOPE: f64 = 100.0 / 12.0;
 pub const RAMP_WIDTH: f64 = 1200.0;
@@ -872,7 +876,8 @@ pub struct Component {
 /// A stair from `level` up to `top_level` (or `height` mm), climbing from the middle of its first
 /// riser at `start` toward `angle` degrees (counter-clockwise from east): as many risers as keep
 /// each no higher than `riser`, a tread `tread` deep between each two; in one straight run, or in
-/// runs with a landing between each two.
+/// runs with a landing between each two. Solid down to its level, or, `open`, a steel stair: treads on a
+/// stringer down each side, and room under it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Stair {
@@ -888,6 +893,8 @@ pub struct Stair {
     pub tread: f64,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub landings: Vec<Landing>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub open: bool,
     /// Its values of the project's parameters, by name.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub params: BTreeMap<String, serde_json::Value>,

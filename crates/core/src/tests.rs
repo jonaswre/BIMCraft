@@ -2085,6 +2085,49 @@ fn columns_stand_from_their_level_to_the_next_and_turn_with_rotate() {
 }
 
 #[test]
+fn open_stairs_are_treads_on_stringers_with_room_under_them() {
+    use crate::model::OPEN_TREAD;
+    let mut s = Session::new();
+    house(&mut s);
+    // 17 risers of 176.47 mm north from [1000, 1000], 1 m wide: the 8th tread spans y 2960…3240.
+    let st = run(&mut s, "stair", json!({"start": [1000, 1000], "end": [1000, 2000]}))["id"].as_u64().unwrap();
+    let each = 3000.0 / 17.0;
+    let at = |s: &Session, x: f64| {
+        let p = P2(x, 3100.0);
+        (crate::view3d::bottoms_at(&s.model, p).get(&st).copied(), crate::view3d::tops_at(&s.model, p).get(&st).copied())
+    };
+    // Solid by default: the tread is a block down to the floor.
+    assert_eq!(element(&mut s, st).get("open"), None);
+    let (bottom, top) = at(&s, 1000.0);
+    assert_eq!(bottom, Some(0.0));
+    assert!((top.unwrap() - 8.0 * each).abs() < 1e-6);
+    // Open: the same tread, a plate under its top, and the floor under it free.
+    run(&mut s, "modify", json!({"id": st, "open": true}));
+    assert_eq!(element(&mut s, st)["open"], true);
+    let (bottom, top) = at(&s, 1000.0);
+    assert!((top.unwrap() - 8.0 * each).abs() < 1e-6, "the treads stay where they were");
+    assert!((bottom.unwrap() - (8.0 * each - OPEN_TREAD)).abs() < 1e-6, "only the tread over the middle: {bottom:?}");
+    // At its side a steel stringer carries the treads, sloping up with them, well clear of the floor here.
+    let (bottom, _) = at(&s, 506.0);
+    assert!(bottom.unwrap() > 1000.0 && bottom.unwrap() < 8.0 * each - OPEN_TREAD, "the stringer under the tread's edge: {bottom:?}");
+    // Nothing beside the stair.
+    assert_eq!(at(&s, 1600.0), (None, None));
+    // Built open in the first place, and solid again when told.
+    let open = run(&mut s, "stair", json!({"start": [3000, 1000], "angle": 90, "open": true}))["id"].as_u64().unwrap();
+    assert_eq!(element(&mut s, open)["open"], true);
+    run(&mut s, "modify", json!({"id": st, "open": false}));
+    assert_eq!(at(&s, 1000.0).0, Some(0.0));
+    let e = s.execute("stair", &json!({"start": [0, 0], "angle": 0, "open": "yes"})).unwrap_err();
+    assert!(e.contains("open"), "{e}");
+    // In IFC, the open stair's 16 treads are plates as thick as in 3D, not blocks down to the floor.
+    let path = temp("open-stair.ifc");
+    run(&mut s, "save", json!({"path": path}));
+    let ifc = std::fs::read_to_string(&path).unwrap();
+    let plates = ifc.lines().filter(|l| l.contains("IFCEXTRUDEDAREASOLID(") && l.ends_with(&format!(",{OPEN_TREAD:.0}.);"))).count();
+    assert_eq!(plates, 16, "tread plates in the IFC");
+}
+
+#[test]
 fn stairs_climb_in_risers_no_higher_than_their_riser() {
     let mut s = Session::new();
     house(&mut s);

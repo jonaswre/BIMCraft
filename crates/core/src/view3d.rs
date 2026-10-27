@@ -11,7 +11,7 @@ use std::sync::{Arc, OnceLock};
 
 use crate::geom::{self, P2};
 use crate::graphics::{Look, VisualStyle};
-use crate::model::{Element, Id, Layer, Model};
+use crate::model::{Element, Id, Layer, Model, OPEN_TREAD, STRINGER};
 use crate::paint;
 use crate::render::{PAPER, Rgb, clip};
 use crate::stairs;
@@ -177,6 +177,25 @@ pub(crate) enum Solid {
         tris: Arc<Vec<[usize; 3]>>,
         base: f64,
     },
+}
+
+/// An open stair run's stringers: a steel flat down each side of it, `width` apart outside, rising
+/// at `pitch` from `start_top` over its foot, as deep as [`STRINGER`] says under that line.
+fn stringers(owner: Id, run: &stairs::Run, width: f64, pitch: f64, start_top: f64) -> Vec<Solid> {
+    let (t, d) = STRINGER;
+    let g = run.u * pitch;
+    let top = Plane { z: start_top - g.dot(run.start), g };
+    let bottom = Plane { z: top.z - d, g };
+    let n = run.u.perp();
+    [-1.0, 1.0]
+        .into_iter()
+        .map(|side| {
+            let (o, i) = (n * (side * width / 2.0), n * (side * (width / 2.0 - t)));
+            let ring = vec![run.start + i, run.end() + i, run.end() + o, run.start + o];
+            let ring = if geom::area(&ring) < 0.0 { ring.into_iter().rev().collect() } else { ring };
+            Solid::Prism { owner, color: STRUCTURE, tex: 0, ring, bottom, top, curve: None }
+        })
+        .collect()
 }
 
 /// A level slab: `ring` from `z.0` up to `z.1`.
@@ -660,19 +679,33 @@ fn solids_in(m: &Model, elements: &[(Id, &Element)], index: Option<&walls::Index
                 }
             }
             // Each tread a block from the floor up to it, each landing a slab up to its top; the last
-            // riser of a run climbs onto a landing, or the floor above.
+            // riser of a run climbs onto a landing, or the floor above. Open, each tread a plate under
+            // its top on a steel stringer down each side, and each landing a slab as deep as they are.
             Element::Stair(st) => {
                 let (_, each, _) = m.flight(st);
                 let (base, l) = (m.elevation(st.level), stairs::stair(m, st));
                 for run in &l.runs {
                     let frame = Frame { o: run.start, u: run.u, n: run.u.perp() };
                     for k in 1..run.risers {
-                        let k = f64::from(k);
-                        let (a, c) = (((k - 1.0) * st.tread, k * st.tread), (-st.width / 2.0, st.width / 2.0));
-                        out.push(Solid::Box { owner: id, color: SLAB, tex: 0, frame, a, c, z: (base, run.z.0 + k * each) });
+                        let (k, w) = (f64::from(k), st.width / 2.0);
+                        let top = run.z.0 + k * each;
+                        let z = if st.open { (top - OPEN_TREAD, top) } else { (base, top) };
+                        out.push(Solid::Box {
+                            owner: id,
+                            color: SLAB,
+                            tex: 0,
+                            frame,
+                            a: ((k - 1.0) * st.tread, k * st.tread),
+                            c: (-w, w),
+                            z,
+                        });
+                    }
+                    if st.open {
+                        out.extend(stringers(id, run, st.width, each / st.tread.max(1e-9), run.z.0 + each));
                     }
                 }
-                out.extend(l.pads.iter().map(|p| slab(id, SLAB, &p.ring, (base, p.z))));
+                let under = |p: &stairs::Pad| if st.open { (p.z - STRINGER.1, p.z) } else { (base, p.z) };
+                out.extend(l.pads.iter().map(|p| slab(id, SLAB, &p.ring, under(p))));
             }
             // Each run solid from its level up to its slope, each landing up to its top.
             Element::Ramp(r) => {
@@ -1771,6 +1804,18 @@ pub fn camera_in(m: &Model, azimuth: f64, elevation: f64, scale: f64, room: f64,
         (cam.target, cam.width, cam.height) = (target, side(w), side(h));
     }
     cam
+}
+
+/// Each element's bottom under plan point `p`: the lowest bottom of its solids over it.
+#[cfg(test)]
+pub(crate) fn bottoms_at(m: &Model, p: P2) -> BTreeMap<Id, f64> {
+    let mut bottoms = BTreeMap::new();
+    for s in solids(m).iter().filter(|s| s.over(p)) {
+        let z = s.z_at(p).0;
+        let bottom = bottoms.entry(s.owner()).or_insert(z);
+        *bottom = f64::min(*bottom, z);
+    }
+    bottoms
 }
 
 /// Each element's top over plan point `p`: the highest top of its solids standing over it.
