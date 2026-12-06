@@ -255,7 +255,10 @@ pub static ALL: &[Command] = &[
         "room",
         "Room",
         &["RM"],
-        "{point: [x,y], level?, name?, number?} bounded by the walls and room separation lines around the point",
+        "{point: [x,y], level?, name?, number?, height?} bounded by the walls and room separation lines around the point; \
+         `height`, mm above its level, how tall it is (its clear height, as Revit's Unbounded Height): IFC's space and its \
+         volume go up that far; without one, up to the next level of the model. `modify {id, height}` changes it, \
+         `height: null` takes it away",
         room,
     ),
     edit(
@@ -1545,6 +1548,9 @@ pub fn element_json(m: &Model, id: Id) -> Value {
             extra.insert("enclosed".into(), json!(region.is_some()));
             extra.insert("area_m2".into(), json!(region.as_ref().map_or(0.0, |g| m2(g.area()))));
             extra.insert("perimeter_m".into(), json!(region.as_ref().map_or(0.0, |g| (g.perimeter() / 10.0).round() / 100.0)));
+            let height = m.room_height(r);
+            extra.insert("height".into(), json!(height));
+            extra.insert("volume_m3".into(), json!(region.as_ref().map_or(0.0, |g| m2(g.area() * height / 1000.0))));
         }
         Element::Text(_) => {
             extra.insert("level".into(), json!(m.level_of(e)));
@@ -3893,7 +3899,8 @@ fn room(s: &mut Session, p: &Value) -> R {
             _ => None,
         })),
     };
-    let r = Room { params: Default::default(), level, point, name, number: number.clone() };
+    let height = num(c, p, "height")?;
+    let r = Room { params: Default::default(), level, point, name, number: number.clone(), height };
     let region = m.room_region(&r).ok_or_else(|| {
         bad(
             c,

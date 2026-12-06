@@ -2554,7 +2554,7 @@ pub fn ifc(bytes: &[u8], name: &str) -> Result<Imported, String> {
     for id in named(&["IFCSPACE"]) {
         let Some(s) = e(id) else { continue };
         let faces = r.body(s);
-        let floor = span(faces.iter().flatten().map(|p| p[2])).map(|(z0, _)| z0);
+        let (floor, top) = span(faces.iter().flatten().map(|p| p[2])).unzip();
         let footprint =
             floor.and_then(|z0| outline(&faces, Plane::flat(z0), false)).and_then(|g| inside(&g.outer)).map(|p| r.flat([p.0, p.1, 0.0]));
         let Some(point) = footprint.or_else(|| faces.is_empty().then(|| r.flat(r.frame(s).o))) else {
@@ -2576,13 +2576,12 @@ pub fn ifc(bytes: &[u8], name: &str) -> Result<Imported, String> {
             }
         };
         let level = level_for(id, floor.unwrap_or(0.0));
-        let rid = m.insert(Element::Room(Room {
-            params: Default::default(),
-            level,
-            point: micron(point),
-            name: clip(&room_name),
-            number: clip(&number),
-        }));
+        // How tall its body is, kept where it isn't simply up to the next level.
+        let mut room =
+            Room { params: Default::default(), level, point: micron(point), name: clip(&room_name), number: clip(&number), height: None };
+        let tall = floor.zip(top).map(|(z0, z1)| (z1 - z0) * 1e3).map(|h| h.round() / 1e3).filter(|h| h.is_finite() && *h > 1.0);
+        room.height = tall.filter(|h| (h - m.room_height(&room)).abs() > 1.0);
+        let rid = m.insert(Element::Room(room));
         from.insert(rid, who(id));
         origin.entry(id).or_insert(rid);
         elements_from.entry(id).or_default().push(rid);

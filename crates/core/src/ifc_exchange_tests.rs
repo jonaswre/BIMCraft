@@ -431,6 +431,69 @@ mod quantities {
         check(&q, "NetArea", projected / 30f64.to_radians().cos(), 0.02);
     }
 
+    /// The room in a 6 x 4 m box of walls on the ground floor, with a mezzanine level 400 mm above that floor: the level
+    /// next above the room is not its ceiling.
+    fn hall_under_a_mezzanine_level(height: f64) -> (Session, u64) {
+        let mut s = Session::new();
+        run(&mut s, "wall", json!({"points": [[0, 0], [6000, 0], [6000, 4000], [0, 4000]], "closed": true}));
+        run(&mut s, "level", json!({"elevation": 400, "name": "Mezzanine +0.40"}));
+        let room = id(&run(&mut s, "room", json!({"point": [3000, 2000], "height": height})));
+        (s, room)
+    }
+
+    #[test]
+    fn a_room_given_a_height_is_that_tall_in_ifc_not_up_to_the_next_level() {
+        // Given a hall room 5.70 m tall, with a mezzanine level 0.40 m above its floor.
+        let (mut s, room) = hall_under_a_mezzanine_level(5700.0);
+
+        // When it is saved as IFC.
+        let (path, text) = save_ifc(&mut s, "room-height.ifc");
+        let f = Step::of(&text);
+
+        // Then the space is 5.70 m tall, and its volume follows; not the 0.40 m to the mezzanine level.
+        let (name, q) = qto(&f, f.all("IFCSPACE")[0]);
+        assert_eq!(name, "Qto_SpaceBaseQuantities");
+        check(&q, "Height", 5700.0, 1e-6);
+        check(&q, "GrossVolume", 24.0 * 5.7, 1e-6);
+        check(&q, "NetVolume", 24.0 * 5.7, 1e-6);
+
+        // And the room says how tall it is, and a room schedule can show it.
+        assert_eq!(element(&mut s, room)["height"], 5700.0);
+
+        // And opened again from the IFC, the room keeps its height.
+        let (mut back, _) = open_ifc(&path);
+        let rooms = run(&mut back, "elements", json!({"category": "room"}));
+        assert_eq!(rooms["elements"][0]["height"], 5700.0, "{rooms}");
+    }
+
+    #[test]
+    fn a_rooms_height_can_be_changed_and_taken_away_again() {
+        let (mut s, room) = hall_under_a_mezzanine_level(5700.0);
+
+        // When its height is changed, the IFC follows.
+        run(&mut s, "modify", json!({"id": room, "height": 4200}));
+        let (_, text) = save_ifc(&mut s, "room-height-modified.ifc");
+        let f = Step::of(&text);
+        check(&qto(&f, f.all("IFCSPACE")[0]).1, "Height", 4200.0, 1e-6);
+
+        // When it is taken away, the room is as tall as the distance to the next level, as before.
+        run(&mut s, "modify", json!({"id": room, "height": null}));
+        assert_eq!(element(&mut s, room)["height"], 400.0);
+    }
+
+    #[test]
+    fn a_room_height_that_isnt_a_size_is_refused() {
+        let mut s = Session::new();
+        run(&mut s, "wall", json!({"points": [[0, 0], [6000, 0], [6000, 4000], [0, 4000]], "closed": true}));
+        for bad in [json!(0), json!(-100), json!(1e12), json!("tall")] {
+            let e = s.execute("room", &json!({"point": [3000, 2000], "height": bad})).unwrap_err();
+            assert!(e.contains("height"), "{bad}: {e}");
+        }
+        let room = id(&run(&mut s, "room", json!({"point": [3000, 2000]})));
+        let e = s.execute("modify", &json!({"id": room, "height": -1})).unwrap_err();
+        assert!(e.contains("height"), "{e}");
+    }
+
     #[test]
     fn a_room_that_isnt_enclosed_has_no_quantities_to_give() {
         let mut s = Session::new();
