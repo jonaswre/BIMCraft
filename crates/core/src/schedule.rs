@@ -212,6 +212,8 @@ const OWN: &[(&str, usize, &[Own])] = &[
             AREA,
             ("Perimeter", Kind::Length, From::Metres("perimeter_m")),
             COUNT,
+            HEIGHT,
+            VOLUME,
             PHASE_CREATED,
             PHASE_DEMOLISHED,
             DESIGN_OPTION,
@@ -1159,6 +1161,17 @@ mod tests {
             ]
         );
         assert!(t.totals.is_none());
+    }
+
+    #[test]
+    fn room_schedules_can_show_each_rooms_height_and_volume() {
+        // Given a 6 x 3 m kitchen 5.5 m tall, and a 10 x 3 m living room as tall as its storey (3 m to Level 2).
+        let mut s = house();
+        let kitchen = s.model.elements.iter().find(|(_, e)| matches!(e, Element::Room(r) if r.name == "Kitchen")).map(|(id, _)| id);
+        s.execute("modify", &json!({"id": kitchen, "height": 5500})).unwrap();
+        let fields = ["Number", "Height", "Volume"].map(|n| Field { name: n.into(), ..Field::default() }).to_vec();
+        let t = table(&s.model, &Schedule { fields, ..of("rooms") }).unwrap();
+        assert_eq!(t.rows, [vec![json!("1"), json!(5500.0), json!(99.0)], vec![json!("10"), json!(3000.0), json!(90.0)]]);
     }
 
     #[test]

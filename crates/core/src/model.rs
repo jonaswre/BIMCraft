@@ -485,6 +485,10 @@ pub struct Room {
     pub point: P2,
     pub name: String,
     pub number: String,
+    /// How tall it is, mm above its level, as Revit's Unbounded Height: its clear height where it is known. Without
+    /// one, up to the next level of the model (`Model::room_height`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub height: Option<f64>,
     /// Its values of the project's parameters, by name.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub params: BTreeMap<String, serde_json::Value>,
@@ -2376,6 +2380,12 @@ impl Model {
         self.levels().into_iter().find(|(_, l)| l.elevation > z + TOL).map(|(id, _)| self.guid(id))
     }
 
+    /// How tall a room is, mm above its level: its own height, else up to the next level of the model (any level, also
+    /// one that only a mezzanine stands on), else `DEFAULT_HEIGHT`.
+    pub fn room_height(&self, r: &Room) -> f64 {
+        r.height.unwrap_or_else(|| self.level_above(r.level).map_or(DEFAULT_HEIGHT, |up| self.elevation(up) - self.elevation(r.level)))
+    }
+
     pub fn thickness(&self, w: &Wall) -> f64 {
         self.types.wall.get(&w.type_name).map_or(0.0, |t| t.thickness)
     }
@@ -3868,6 +3878,9 @@ impl Model {
                     point(&who, r.point)?;
                     text(&who, "name", &r.name)?;
                     text(&who, "number", &r.number)?;
+                    if let Some(h) = r.height {
+                        size(&format!("{who} height"), h)?;
+                    }
                 }
                 Element::Dimension(d) => {
                     level_ok(d.level)?;
@@ -4645,8 +4658,14 @@ mod tests {
     fn rooms_are_bounded_by_the_walls_their_level_cuts() {
         let mut m = Model::new("t");
         boxed(&mut m);
-        let room =
-            Room { params: Default::default(), level: m.guid(100000), point: P2(3000.0, 2000.0), name: "Hall".into(), number: "1".into() };
+        let room = Room {
+            params: Default::default(),
+            level: m.guid(100000),
+            point: P2(3000.0, 2000.0),
+            name: "Hall".into(),
+            number: "1".into(),
+            height: None,
+        };
         assert_eq!(m.room_region(&room).map(|r| r.area()), Some(24e6));
         let upstairs = Room { level: m.guid(100001), ..room };
         assert_eq!(m.room_region(&upstairs), None, "Level 2 has no walls");

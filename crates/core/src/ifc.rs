@@ -17,7 +17,7 @@ use std::fmt::Write;
 use crate::geom::{self, P2};
 use serde_json::Value;
 
-use crate::model::{DEFAULT_HEIGHT, Element, Function, Grid, Guid, Id, Layer, Model, OPEN_TREAD, ParameterKind, Railing, heading, mix};
+use crate::model::{Element, Function, Grid, Guid, Id, Layer, Model, OPEN_TREAD, ParameterKind, Railing, heading, mix};
 use crate::phasing;
 use crate::stairs;
 use crate::view3d::P3;
@@ -890,7 +890,7 @@ pub fn export(m: &Model) -> String {
                 let at = w.place(Some(storey), (0.0, 0.0, 0.0), None);
                 // A room that isn't enclosed has no shape, and no quantities, to give.
                 let region = m.room_region(r);
-                let height = m.level_above(r.level).map_or(DEFAULT_HEIGHT, |up| m.elevation(up) - m.elevation(r.level));
+                let height = m.room_height(r);
                 let shape = match &region {
                     Some(region) => {
                         let profile = w.profile(&region.outer, &region.holes);
